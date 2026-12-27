@@ -809,6 +809,16 @@ with tab5:
         ql = q.lower().strip()
         if ql.startswith("select") or ql.startswith("with"):
             return q
+        if any(k in ql for k in ["cancel", "cancelled", "cancellation"]):
+            return """
+            SELECT status,
+                   COUNT(*) AS orders,
+                   ROUND(SUM(gmv), 2) AS gross_gmv_inr
+            FROM orders_clean
+            WHERE status IN ('CANCELLED', 'DELIVERED')
+            GROUP BY status
+            ORDER BY orders DESC;
+            """
         if any(k in ql for k in ["refund", "refunded", "refund rate"]):
             return """
             SELECT band,

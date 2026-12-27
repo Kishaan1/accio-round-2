@@ -64,18 +64,20 @@ def render_table(pdf: ReportPDF, rows: list[list[str]]):
     ncols = max(len(r) for r in rows)
     norm_rows = [r + [""] * (ncols - len(r)) for r in rows]
 
-    # Compute proportional column widths based on max text length per column
+    # Compute proportional column widths based on max text length & longest header word
     usable_w = pdf.w - pdf.l_margin - pdf.r_margin
     max_lens = []
     for c in range(ncols):
         col_max = max(len(r[c]) for r in norm_rows)
-        max_lens.append(max(min(col_max, 45), 6))
+        header_longest_word = max((len(w) for w in norm_rows[0][c].split()), default=4)
+        min_w = max(header_longest_word + 2, 7)
+        max_lens.append(max(min(col_max, 45), min_w))
     total_len = sum(max_lens)
     col_widths = [usable_w * (w / total_len) for w in max_lens]
 
-    # Use smaller font for wide tables (e.g., 13-col unit economics table)
-    font_size = 6.5 if ncols >= 10 else (7.5 if ncols >= 6 else 8.5)
-    line_h = 3.8 if ncols >= 10 else 4.5
+    # Use crisp readable font; landscape wide tables fit comfortably at 7pt
+    font_size = 7.0 if ncols >= 10 else (7.5 if ncols >= 6 else 8.5)
+    line_h = 4.2 if ncols >= 10 else 4.5
 
     pdf.ln(2)
     pdf.set_font("Helvetica", size=font_size)
@@ -105,8 +107,8 @@ def build_pdf():
 
     pdf = ReportPDF(orientation="P", unit="mm", format="A4")
     pdf.alias_nb_pages()
-    pdf.set_margins(12, 14, 12)
-    pdf.set_auto_page_break(auto=True, margin=16)
+    pdf.set_margins(12, 11, 12)
+    pdf.set_auto_page_break(auto=True, margin=13)
     pdf.add_page()
     usable_w = pdf.w - pdf.l_margin - pdf.r_margin
 
@@ -121,7 +123,17 @@ def build_pdf():
             while i < len(lines) and lines[i].strip().startswith("|"):
                 table_rows.append(parse_table_row(lines[i]))
                 i += 1
+            is_wide = len(table_rows[0]) >= 10
+            if is_wide and pdf.cur_orientation != "L":
+                pdf.add_page(orientation="L")
+                usable_w = pdf.w - pdf.l_margin - pdf.r_margin
+                pdf.set_font("Helvetica", "B", 10)
+                pdf.set_text_color(30, 58, 138)
+                pdf.multi_cell(usable_w, 5.5, "By Hour Band (Since Launch) -- Landscape View")
             render_table(pdf, table_rows)
+            if is_wide:
+                pdf.add_page(orientation="P")
+                usable_w = pdf.w - pdf.l_margin - pdf.r_margin
             continue
 
         pdf.set_x(pdf.l_margin)
