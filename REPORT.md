@@ -38,13 +38,13 @@ Raw `orders.csv` contains **340,249 rows** across 16 weeks (`2026-08-03` to `202
 
 | # | Data Quality Issue | Rows Affected | Fix Applied |
 |---|---|---|---|
-| 1 | **Mixed UTC & IST timestamps** (`source_system = legacy_pos` uses ISO-8601 `...Z` UTC; `app` uses naive IST) | **102,224** raw rows | Converted `...Z` timestamps from UTC to `Asia/Kolkata` (+05:30 IST). Essential for the `00:00–04:00 IST` night boundary. |
+| 1 | **Mixed UTC & IST timestamps** (Legacy POS rows use ISO-8601 UTC `...Z`; App rows use naive IST) | **102,224** raw rows | Converted UTC timestamps to `Asia/Kolkata` (+05:30 IST) before computing `00:00–04:00 IST` night windows. |
 | 2 | **City spelling & casing variants** (`bengaluru `, `Bangalore`, `BLR`, `mumbai`, `Bombay`, `gurugram`, `Gurgaon`, `hyderabad`, `Hyd`) | **101,859** raw rows | Trimmed whitespace and mapped all variants to the 4 canonical cities (`Bengaluru`, `Mumbai`, `Gurugram`, `Hyderabad`). |
-| 3 | **Duplicate `order_id` rows** (1,133 exact duplicates + 2,569 cross-system `app`/`legacy_pos` duplicates) | **3,702** duplicate rows | Deduplicated on `order_id` (`keep='first'`). Verified all 3,702 duplicate groups are 100% identical after UTC→IST and city standardization. |
-| 4 | **QA / Test orders** (`is_test = True`, `customer_id = C_TEST_QA`) | **900** unique rows (917 raw) | Excluded all `is_test = True` rows. |
-| 5 | **Cancelled orders** (`status = CANCELLED`, null `delivered_minutes`) | **8,661** unique non-test rows | Excluded from delivered-orders analysis. |
-| 6 | **Refunds as separate negative rows** (`status = REFUNDED`, `order_id` suffixed with `-R`, negative `gmv`) | **10,005** unique non-test rows | Stripped `-R` suffix to join 100% of refunds to their parent `DELIVERED` order for Net GMV and Refund Rate. |
-| — | **Final Cleaned Delivered Orders (16 weeks)** | **316,981** rows | Analytical base table (`delivered_clean` in `outputs/zippto.duckdb`). |
+| 3 | **Duplicate order IDs** (1,133 exact duplicates + 2,569 cross-system App/Legacy POS duplicates) | **3,702** duplicate rows | Kept the first unique record per order ID after verifying all 3,702 duplicate groups are 100% identical post-IST and city cleaning. |
+| 4 | **QA / Test orders** (Test flag enabled, QA test customer account) | **900** unique rows (917 raw) | Excluded all test-flagged rows. |
+| 5 | **Cancelled orders** (Cancelled status, no delivery time) | **8,661** unique non-test rows | Excluded from delivered-orders analysis. |
+| 6 | **Refunds as separate negative rows** (Refunded status, `-R` order ID suffix, negative GMV) | **10,005** unique non-test rows | Stripped the `-R` suffix to link 100% of refunds to their parent delivered order for Net GMV and Refund Rate. |
+| — | **Final Cleaned Delivered Orders (16 weeks)** | **316,981** rows | Clean analytical base table stored in DuckDB. |
 
 ---
 
@@ -84,20 +84,20 @@ Raw `orders.csv` contains **340,249 rows** across 16 weeks (`2026-08-03` to `202
 
 All answers are computed via DuckDB SQL in [sql_answers.py](file:///d:/accio%20round%202/sql_answers.py) and stored in [q1_q12_results.json](file:///d:/accio%20round%202/outputs/q1_q12_results.json).
 
-| # | Question | Answer |
-|---|---|---|
-| **Q1** | Delivered orders after cleaning (all 16 weeks) | **316,981** |
-| **Q2** | Net GMV (GMV minus refunds) by city since launch, ranked | **1. Bengaluru:** ₹32,123,771.74 · **2. Mumbai:** ₹29,164,027.49 · **3. Gurugram:** ₹17,017,372.66 · **4. Hyderabad:** ₹16,815,852.52 |
-| **Q3** | Share of orders since launch that are night orders (%) | **16.89%** (`29,343 / 173,726`) |
-| **Q4** | Average order value (GMV) of night and day orders since launch | **Night:** ₹475.08 · **Day:** ₹575.30 |
-| **Q5** | On-time % (delivered ≤ promised minutes) since launch | **Night:** 80.31% · **Day:** 66.58% |
-| **Q6** | Contribution margin per order since launch (incl. all 896 store-nights) | **Night:** ₹-24.36 · **Day:** ₹+94.88 |
-| **Q7** | City with most negative contribution margin per night order | **Hyderabad** (`₹-54.67/order`) |
-| **Q8** | Night repeat rate (% of night customers with ≥ 2 night orders since launch) | **85.72%** (`7,687 / 8,968`) |
-| **Q9** | Refund rate (refunded GMV as % of GMV) since launch | **Night:** 2.72% · **Day:** 1.81% |
-| **Q10** | Duplicate order rows removed | **3,702** |
-| **Q11** | Raw rows with timestamps stamped in UTC | **102,224** |
-| **Q12** | Experiment: night orders/user (`free_delivery` vs `control`) & % lift | **free_delivery:** `0.7467` (`15,754 / 21,098`) · **control:** `0.6501` (`13,589 / 20,902`) · **Lift:** **+14.85%** |
+| # | Question | Answer | SQL Query Ref |
+|---|---|---|---|
+| **Q1** | Delivered orders after cleaning (all 16 weeks) | **316,981** | `sql_answers.py :: Q1` |
+| **Q2** | Net GMV (GMV minus refunds) by city since launch, ranked | **1. Bengaluru:** ₹32,123,771.74 · **2. Mumbai:** ₹29,164,027.49 · **3. Gurugram:** ₹17,017,372.66 · **4. Hyderabad:** ₹16,815,852.52 | `sql_answers.py :: Q2` |
+| **Q3** | Share of orders since launch that are night orders (%) | **16.89%** (`29,343 / 173,726`) | `sql_answers.py :: Q3` |
+| **Q4** | Average order value (GMV) of night and day orders since launch | **Night:** ₹475.08 · **Day:** ₹575.30 | `sql_answers.py :: Q4` |
+| **Q5** | On-time % (delivered ≤ promised minutes) since launch | **Night:** 80.31% · **Day:** 66.58% | `sql_answers.py :: Q5` |
+| **Q6** | Contribution margin per order since launch (incl. all 896 store-nights) | **Night:** ₹-24.36 · **Day:** ₹+94.88 | `sql_answers.py :: Q6` |
+| **Q7** | City with most negative contribution margin per night order | **Hyderabad** (`₹-54.67/order`) | `sql_answers.py :: Q7` |
+| **Q8** | Night repeat rate (% of night customers with ≥ 2 night orders since launch) | **85.72%** (`7,687 / 8,968`) | `sql_answers.py :: Q8` |
+| **Q9** | Refund rate (refunded GMV as % of GMV) since launch | **Night:** 2.72% · **Day:** 1.81% | `sql_answers.py :: Q9` |
+| **Q10** | Duplicate order rows removed | **3,702** | `sql_answers.py :: Q10` |
+| **Q11** | Raw rows with timestamps stamped in UTC | **102,224** | `sql_answers.py :: Q11` |
+| **Q12** | Experiment: night orders/user (`free_delivery` vs `control`) & % lift | **free_delivery:** `0.7467` (`15,754 / 21,098`) · **control:** `0.6501` (`13,589 / 20,902`) · **Lift:** **+14.85%** | `sql_answers.py :: Q12` |
 
 *(Full SQL queries for Q1–Q12 are in `sql_answers.py` and in Tab 4 of the live dashboard.)*
 
