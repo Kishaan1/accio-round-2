@@ -1,0 +1,103 @@
+{
+  "audit": {
+    "raw_rows": 340249,
+    "utc_raw_rows": 102224,
+    "city_rows_standardized": 102359,
+    "exact_duplicate_rows": 1133,
+    "order_id_duplicate_rows_removed": 3702,
+    "test_orders_removed_after_dedup": 900,
+    "status_counts_after_dedup_no_test": {
+      "DELIVERED": 316981,
+      "REFUNDED": 10005,
+      "CANCELLED": 8661
+    },
+    "delivered_clean_rows": 316981,
+    "raw_city_variants": {
+      "Bengaluru": 80300,
+      "Mumbai": 72839,
+      "Gurugram": 42640,
+      "Hyderabad": 42111,
+      "Bombay": 15687,
+      "mumbai": 15577,
+      "bengaluru ": 11624,
+      "Bangalore": 11578,
+      "BLR": 11501,
+      "Gurgaon": 9228,
+      "gurugram": 9088,
+      "hyderabad ": 9041,
+      "Hyd": 9035
+    }
+  },
+  "bonus": {
+    "halo_experimental_itt": {
+      "pre_day_orders": {
+        "free_delivery": 3.40757417764717,
+        "control": 3.4141230504257964,
+        "diff": -0.006548872778626258,
+        "p_value": 0.8256813902954209
+      },
+      "post_day_orders": {
+        "free_delivery": 3.4539292823964356,
+        "control": 3.421299397186872,
+        "diff": 0.03262988520956345,
+        "p_value": 0.27517003059027645
+      },
+      "day_diff": {
+        "free_delivery": 0.04635510474926533,
+        "control": 0.007176346761075495,
+        "diff": 0.03917875798818984,
+        "p_value": 0.12516505201197387
+      }
+    },
+    "halo_observational_ols": {
+      "night_user_raw_post_day": 3.4391168599464765,
+      "non_night_user_raw_post_day": 3.437303221118915,
+      "night_user_raw_pre_day": 3.4539473684210527,
+      "non_night_user_raw_pre_day": 3.399128118188423,
+      "ols_is_night_user_coef": -0.0333330302620005,
+      "ols_is_night_user_se": 0.028194534041891976,
+      "ols_is_night_user_p": 0.23710592213388393
+    },
+    "weekly_night_orders": {
+      "9": 3946,
+      "10": 3766,
+      "11": 3791,
+      "12": 3560,
+      "13": 3538,
+      "14": 3637,
+      "15": 3567,
+      "16": 3538
+    },
+    "forecast_linear": {
+      "slope_per_week": -51.607142857142854,
+      "r2": 0.7050961610652677,
+      "p_value": 0.009099350839819074,
+      "weeks_17_20": [
+        {
+          "week": 17,
+          "forecast": 3435.6,
+          "ci_low": 3161.7,
+          "ci_high": 3709.6
+        },
+        {
+          "week": 18,
+          "forecast": 3384.0,
+          "ci_low": 3090.5,
+          "ci_high": 3677.5
+        },
+        {
+          "week": 19,
+          "forecast": 3332.4,
+          "ci_low": 3017.0,
+          "ci_high": 3647.8
+        },
+        {
+          "week": 20,
+          "forecast": 3280.8,
+          "ci_low": 2941.6,
+          "ci_high": 3620.0
+        }
+      ]
+    }
+  }
+}
