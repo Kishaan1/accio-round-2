@@ -3,6 +3,7 @@ Zippto Night Owl — Interactive Analytics Dashboard (M5 + Bonus Ask-the-Data)
 Run: streamlit run app.py
 """
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -24,49 +25,75 @@ st.set_page_config(
     layout="wide",
 )
 
-# Theme-adaptive CSS using Streamlit CSS variables (fixes Dark Mode contrast & truncation)
+# Explicit Dark-Mode Aesthetic + Sidebar Chip & Metric Overflow Fixes
 st.markdown(
     """
     <style>
-    .block-container {padding-top: 1.4rem; padding-bottom: 2rem;}
+    .block-container {padding-top: 1.3rem; padding-bottom: 2rem;}
     .hero-box {
         background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
         color: #f8fafc;
         padding: 1.35rem 1.7rem;
         border-radius: 14px;
         border-left: 6px solid #ef4444;
-        margin-bottom: 1.1rem;
-        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.25);
+        margin-bottom: 1rem;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
     }
     .hero-badge {
         display: inline-block;
-        background: rgba(239, 68, 68, 0.2);
+        background: rgba(239, 68, 68, 0.22);
         color: #fca5a5;
-        border: 1px solid rgba(239, 68, 68, 0.45);
+        border: 1px solid rgba(239, 68, 68, 0.5);
         padding: 0.2rem 0.65rem;
         border-radius: 999px;
-        font-size: 0.75rem;
+        font-size: 0.74rem;
         font-weight: 700;
         letter-spacing: 0.04em;
         margin-bottom: 0.45rem;
     }
-    .hero-title {font-size: 1.55rem; font-weight: 800; margin: 0 0 0.35rem 0; color: #ffffff;}
-    .hero-sub {font-size: 0.94rem; color: #cbd5e1; margin: 0; line-height: 1.5;}
+    .hero-title {font-size: 1.55rem; font-weight: 800; margin: 0 0 0.35rem 0; color: #f8fafc;}
+    .hero-sub {font-size: 0.93rem; color: #cbd5e1; margin: 0; line-height: 1.5;}
+
+    /* Dark-mode KPI Cards with high-contrast text & responsive sizing */
     div[data-testid="stMetric"] {
-        background-color: var(--secondary-background-color);
-        border: 1px solid rgba(128, 128, 128, 0.22);
+        background-color: #111827;
+        border: 1px solid #334155;
         border-top: 3px solid #3b82f6;
-        padding: 0.85rem 1rem;
+        padding: 0.9rem 1.05rem;
         border-radius: 10px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
     }
     div[data-testid="stMetricLabel"] > div {
-        color: var(--text-color);
-        opacity: 0.82;
-        font-weight: 600;
+        color: #94a3b8 !important;
+        font-size: 0.84rem !important;
+        font-weight: 600 !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
     div[data-testid="stMetricValue"] > div {
-        color: var(--text-color);
-        font-weight: 700;
+        color: #f8fafc !important;
+        font-size: clamp(1.25rem, 1.9vw, 1.8rem) !important;
+        font-weight: 700 !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* Prevent sidebar multiselect chip clipping */
+    section[data-testid="stSidebar"] [data-baseweb="select"] > div {
+        max-height: none !important;
+        overflow: visible !important;
+        padding-top: 4px;
+        padding-bottom: 4px;
+    }
+    section[data-testid="stSidebar"] [data-baseweb="tag"] {
+        margin: 2px 4px 2px 0 !important;
+        height: auto !important;
+        line-height: 1.3 !important;
+    }
+    section[data-testid="stSidebar"] .stMultiSelect {
+        margin-bottom: 0.65rem;
     }
     button[data-baseweb="tab"] {
         font-weight: 600;
@@ -80,17 +107,46 @@ st.markdown(
 PALETTE = {"Day": "#3b82f6", "Night": "#f43f5e", "Actual": "#3b82f6", "Forecast": "#f59e0b"}
 
 
+def format_inr_compact(val: float) -> str:
+    """Format INR values cleanly with Cr/M/K suffixes for KPI cards."""
+    sign = "-" if val < 0 else ""
+    av = abs(val)
+    if av >= 1e7:
+        return f"{sign}₹{av / 1e7:,.2f} Cr"
+    if av >= 1e6:
+        return f"{sign}₹{av / 1e6:,.2f}M"
+    if av >= 1e3:
+        return f"{sign}₹{av / 1e3:,.1f}K"
+    return f"{sign}₹{av:,.2f}"
+
+
 def style_fig(fig):
-    """Apply transparent backgrounds so Plotly charts adapt cleanly to Light and Dark themes."""
+    """Apply dark-mode transparent styling and prevent legend/axis clipping."""
     fig.update_layout(
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        margin=dict(l=20, r=20, t=50, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        font=dict(color="#e2e8f0"),
+        margin=dict(l=30, r=20, t=68, b=35),
+        legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="right", x=1),
     )
-    fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(gridcolor="rgba(128,128,128,0.18)")
+    fig.update_xaxes(showgrid=False, automargin=True)
+    fig.update_yaxes(gridcolor="rgba(148,163,184,0.18)", automargin=True)
     return fig
+
+
+def filter_hash(scope: str, cities: list, bands: list, weeks: list, exp_groups: list) -> str:
+    """Canonical SHA-256 hash of active filters + Time Window for cache keying."""
+    payload = json.dumps(
+        {
+            "scope": scope,
+            "cities": sorted(cities),
+            "bands": sorted(bands),
+            "weeks": sorted(int(w) for w in weeks),
+            "exp": sorted(exp_groups),
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
 @st.cache_resource
@@ -110,11 +166,66 @@ def load_data():
     exp = con.execute("SELECT * FROM experiment_assignment").fetchdf()
     con.close()
 
+    # Enforce IST (Asia/Kolkata) timestamp normalization before deriving Week & Hour Band
+    ts = pd.to_datetime(deliv["created_at_ist"])
+    if ts.dt.tz is not None:
+        ts = ts.dt.tz_convert("Asia/Kolkata").dt.tz_localize(None)
+    deliv["created_at_ist"] = ts
+    deliv["hour"] = deliv["created_at_ist"].dt.hour
+    deliv["is_night"] = deliv["hour"].isin([0, 1, 2, 3])
+    deliv["band"] = np.where(deliv["is_night"], "Night", "Day")
+    deliv["since_launch"] = deliv["created_at_ist"] >= pd.Timestamp("2026-09-28 00:00:00")
+    deliv["week"] = ((deliv["created_at_ist"] - pd.Timestamp("2026-08-03")).dt.days // 7) + 1
+
     with open(OUT_DIR / "audit_and_bonus.json") as f:
         meta = json.load(f)
     with open(OUT_DIR / "q1_q12_results.json") as f:
         q12 = json.load(f)
     return deliv, stores, exp, meta, q12
+
+
+@st.cache_data(ttl=600)
+def compute_filtered_kpis(fkey: str, scope: str, cities: tuple, bands: tuple, weeks: tuple, exp_groups: tuple):
+    """Filter-keyed cached KPI & aggregation computation to prevent stale cross-rerun state."""
+    df = deliv[
+        (deliv["city_clean"].isin(cities))
+        & (deliv["hour_band"].isin(bands))
+        & (deliv["week"].isin(weeks))
+        & (deliv["experiment_group"].isin(exp_groups))
+    ].copy()
+
+    if df.empty:
+        return df, {}
+
+    night_weeks = [w for w in weeks if w >= 9]
+    n_nights_selected = len(night_weeks) * 7
+    n_night_stores_selected = int(stores[(stores["city"].isin(cities)) & (stores["night_enabled"])].shape[0])
+    apply_store_cost = ("00-04 Night" in bands) and (len(night_weeks) > 0)
+    exp_share = len(exp_groups) / 2.0
+    night_store_cost_total = (
+        n_night_stores_selected * n_nights_selected * 2300.0 * exp_share if apply_store_cost else 0.0
+    )
+
+    total_orders = len(df)
+    total_net_gmv = float(df["net_gmv"].sum())
+    aov = float(df["gmv"].mean()) if total_orders > 0 else 0.0
+    valid_ot = df["on_time"].dropna()
+    on_time_pct = float(valid_ot.mean() * 100) if len(valid_ot) > 0 else 0.0
+    cust_counts = df.groupby("customer_id").size()
+    repeat_rate = float((cust_counts >= 2).mean() * 100) if len(cust_counts) > 0 else 0.0
+    cm_total = float(df["cm_pre_store"].sum() - night_store_cost_total)
+    cm_per_order = cm_total / total_orders if total_orders > 0 else 0.0
+
+    kpis = {
+        "total_orders": total_orders,
+        "total_net_gmv": total_net_gmv,
+        "aov": aov,
+        "on_time_pct": on_time_pct,
+        "repeat_rate": repeat_rate,
+        "cm_per_order": cm_per_order,
+        "night_store_cost_total": night_store_cost_total,
+    }
+    return df, kpis
 
 
 deliv, stores, exp, meta, q12 = load_data()
@@ -148,32 +259,11 @@ sel_weeks = st.sidebar.multiselect("Week", avail_weeks, default=avail_weeks)
 exp_groups = sorted(deliv["experiment_group"].dropna().unique())
 sel_exp = st.sidebar.multiselect("Experiment Group", exp_groups, default=exp_groups)
 
-# Apply filters
-df = deliv[
-    (deliv["city_clean"].isin(sel_cities))
-    & (deliv["hour_band"].isin(sel_bands))
-    & (deliv["week"].isin(sel_weeks))
-    & (deliv["experiment_group"].isin(sel_exp))
-].copy()
-
-night_weeks = [w for w in sel_weeks if w >= 9]
-n_nights_selected = len(night_weeks) * 7
-n_night_stores_selected = int(
-    stores[(stores["city"].isin(sel_cities)) & (stores["night_enabled"])].shape[0]
-)
-apply_store_cost = ("00-04 Night" in sel_bands) and (len(night_weeks) > 0)
-exp_share = len(sel_exp) / 2.0 if len(sel_exp) > 0 else 0.0
-night_store_cost_total = (
-    n_night_stores_selected * n_nights_selected * 2300.0 * exp_share
-    if apply_store_cost
-    else 0.0
-)
-
-# Locked Baseline Verdict Banner (explicitly scoped to 8-week night baseline)
+# Locked Executive Verdict Banner (explicitly labeled as unfiltered M2/M4 snapshot)
 st.markdown(
     """
     <div class="hero-box">
-        <div class="hero-badge">LOCKED 8-WEEK NIGHT BASELINE (W9–W16 · ALL 4 CITIES · 00:00–04:00 IST)</div>
+        <div class="hero-badge">UNFILTERED M2/M4 SNAPSHOT (00:00–04:00 IST · WEEKS 9–16 · ALL 4 CITIES)</div>
         <div class="hero-title">🦉 Zippto Night Owl: Do Late-Night Orders Make or Lose Money?</div>
         <p class="hero-sub">
             Late-night orders <b>lose ₹24.36 per order</b> (<b>₹-714,893</b> total), driven by
@@ -186,14 +276,36 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Empty-state guard
-if df.empty:
-    st.warning("No orders match your current sidebar filter selection. Please select at least one City, Hour Band, Week, and Experiment Group.")
+# Empty-filter guards
+empty_filters = [
+    name
+    for name, val in [
+        ("City", sel_cities),
+        ("Hour Band", sel_bands),
+        ("Week", sel_weeks),
+        ("Experiment Group", sel_exp),
+    ]
+    if len(val) == 0
+]
+if empty_filters:
+    st.warning(f"Please select at least one option for: **{', '.join(empty_filters)}**.")
     st.stop()
+
+fkey = filter_hash(scope, sel_cities, sel_bands, sel_weeks, sel_exp)
+df, kpis = compute_filtered_kpis(
+    fkey, scope, tuple(sel_cities), tuple(sel_bands), tuple(sel_weeks), tuple(sel_exp)
+)
+if df.empty:
+    st.warning("No delivered orders match the selected filter combination.")
+    st.stop()
+
+night_weeks = [w for w in sel_weeks if w >= 9]
+exp_share = len(sel_exp) / 2.0
 
 st.caption(
     f"**Active Filter Scope:** {len(sel_cities)}/4 cities · {len(sel_bands)}/6 hour bands · "
-    f"Weeks {min(sel_weeks)}–{max(sel_weeks)} ({len(sel_weeks)} wks) · {', '.join(sel_exp)}"
+    f"Weeks {min(sel_weeks)}–{max(sel_weeks)} ({len(sel_weeks)} wks) · {', '.join(sel_exp)} | "
+    f"**Filtered CM/Order:** `₹{kpis['cm_per_order']:,.2f}`"
 )
 
 tab1, tab2, tab3, tab4, tab5 = st.tabs(
@@ -210,25 +322,27 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs(
 # TAB 1: OVERVIEW & KPIs
 # ---------------------------------------------------------
 with tab1:
-    total_orders = len(df)
-    total_net_gmv = df["net_gmv"].sum()
-    aov = df["gmv"].mean()
-    on_time_pct = df["on_time"].mean() * 100
-    cust_counts = df.groupby("customer_id").size()
-    repeat_rate = (cust_counts >= 2).mean() * 100
-    cm_total = df["cm_pre_store"].sum() - night_store_cost_total
-    cm_per_order = cm_total / total_orders
-
-    # 2 rows of 3 KPI cards prevents value/label truncation on all screen widths
     r1c1, r1c2, r1c3 = st.columns(3)
-    r1c1.metric("Delivered Orders", f"{total_orders:,}")
-    r1c2.metric("Net GMV", f"₹{total_net_gmv / 1e6:,.2f}M", help=f"Exact: ₹{total_net_gmv:,.2f}")
-    r1c3.metric("AOV (GMV)", f"₹{aov:,.2f}")
+    r1c1.metric("Delivered Orders", f"{kpis['total_orders']:,}")
+    r1c2.metric(
+        "Net GMV",
+        format_inr_compact(kpis["total_net_gmv"]),
+        help=f"Exact Net GMV: ₹{kpis['total_net_gmv']:,.2f}",
+    )
+    r1c3.metric("AOV (GMV)", f"₹{kpis['aov']:,.2f}")
 
     r2c1, r2c2, r2c3 = st.columns(3)
-    r2c1.metric("Contribution Margin / Order", f"₹{cm_per_order:,.2f}")
-    r2c2.metric("Active Repeat Rate (≥2 orders)", f"{repeat_rate:.2f}%")
-    r2c3.metric("On-Time %", f"{on_time_pct:.2f}%")
+    r2c1.metric(
+        "Contribution Margin / Order",
+        f"₹{kpis['cm_per_order']:,.2f}",
+        help="Includes ₹2,300/store-night fixed cost when 00-04 Night and post-launch weeks are selected.",
+    )
+    r2c2.metric(
+        "Active Repeat Rate (≥2 orders)",
+        f"{kpis['repeat_rate']:.2f}%",
+        help="Share of active customers within the current filter placing ≥ 2 delivered orders.",
+    )
+    r2c3.metric("On-Time %", f"{kpis['on_time_pct']:.2f}%")
 
     col_l, col_r = st.columns(2)
     with col_l:
@@ -268,6 +382,8 @@ with tab1:
             title="Net GMV by City & Time Window",
             labels={"city_clean": "City", "net_gmv": "Net GMV (₹)", "band": "Window"},
         )
+        fig_city.update_traces(hovertemplate="%{x}<br>Net GMV: ₹%{y:,.2f}<extra></extra>")
+        fig_city.update_yaxes(tickprefix="₹")
         st.plotly_chart(style_fig(fig_city), use_container_width=True)
 
     st.subheader("City & Window Drill-Down")
@@ -343,7 +459,7 @@ with tab2:
                 title="Per-Order Economics Build-Up (00:00–04:00 IST)",
                 yaxis_title="₹ per Night Order",
                 showlegend=False,
-                height=400,
+                height=410,
             )
             fig_wf.add_hline(y=0, line_dash="dash", line_color="#94a3b8")
             st.plotly_chart(style_fig(fig_wf), use_container_width=True)
