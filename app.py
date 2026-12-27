@@ -24,41 +24,49 @@ st.set_page_config(
     layout="wide",
 )
 
-# Executive UI Styling
+# Theme-adaptive CSS using Streamlit CSS variables (fixes Dark Mode contrast & truncation)
 st.markdown(
     """
     <style>
-    .block-container {padding-top: 1.5rem; padding-bottom: 2rem;}
+    .block-container {padding-top: 1.4rem; padding-bottom: 2rem;}
     .hero-box {
         background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
         color: #f8fafc;
-        padding: 1.4rem 1.8rem;
+        padding: 1.35rem 1.7rem;
         border-radius: 14px;
         border-left: 6px solid #ef4444;
-        margin-bottom: 1.2rem;
-        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.15);
+        margin-bottom: 1.1rem;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.25);
     }
     .hero-badge {
         display: inline-block;
-        background: rgba(239, 68, 68, 0.18);
+        background: rgba(239, 68, 68, 0.2);
         color: #fca5a5;
         border: 1px solid rgba(239, 68, 68, 0.45);
         padding: 0.2rem 0.65rem;
         border-radius: 999px;
-        font-size: 0.78rem;
+        font-size: 0.75rem;
         font-weight: 700;
         letter-spacing: 0.04em;
-        margin-bottom: 0.5rem;
+        margin-bottom: 0.45rem;
     }
-    .hero-title {font-size: 1.65rem; font-weight: 800; margin: 0 0 0.35rem 0; color: #ffffff;}
-    .hero-sub {font-size: 0.96rem; color: #cbd5e1; margin: 0; line-height: 1.5;}
+    .hero-title {font-size: 1.55rem; font-weight: 800; margin: 0 0 0.35rem 0; color: #ffffff;}
+    .hero-sub {font-size: 0.94rem; color: #cbd5e1; margin: 0; line-height: 1.5;}
     div[data-testid="stMetric"] {
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-top: 3px solid #2563eb;
+        background-color: var(--secondary-background-color);
+        border: 1px solid rgba(128, 128, 128, 0.22);
+        border-top: 3px solid #3b82f6;
         padding: 0.85rem 1rem;
         border-radius: 10px;
-        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+    }
+    div[data-testid="stMetricLabel"] > div {
+        color: var(--text-color);
+        opacity: 0.82;
+        font-weight: 600;
+    }
+    div[data-testid="stMetricValue"] > div {
+        color: var(--text-color);
+        font-weight: 700;
     }
     button[data-baseweb="tab"] {
         font-weight: 600;
@@ -69,7 +77,20 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-PALETTE = {"Day": "#1d4ed8", "Night": "#e11d48", "Actual": "#1d4ed8", "Forecast": "#f59e0b"}
+PALETTE = {"Day": "#3b82f6", "Night": "#f43f5e", "Actual": "#3b82f6", "Forecast": "#f59e0b"}
+
+
+def style_fig(fig):
+    """Apply transparent backgrounds so Plotly charts adapt cleanly to Light and Dark themes."""
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        margin=dict(l=20, r=20, t=50, b=20),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    fig.update_xaxes(showgrid=False)
+    fig.update_yaxes(gridcolor="rgba(128,128,128,0.18)")
+    return fig
 
 
 @st.cache_resource
@@ -148,21 +169,31 @@ night_store_cost_total = (
     else 0.0
 )
 
-# Executive Hero Banner
+# Locked Baseline Verdict Banner (explicitly scoped to 8-week night baseline)
 st.markdown(
     """
     <div class="hero-box">
-        <div class="hero-badge">EXECUTIVE VERDICT · DO NOT SCALE AS-IS</div>
+        <div class="hero-badge">LOCKED 8-WEEK NIGHT BASELINE (W9–W16 · ALL 4 CITIES · 00:00–04:00 IST)</div>
         <div class="hero-title">🦉 Zippto Night Owl: Do Late-Night Orders Make or Lose Money?</div>
         <p class="hero-sub">
-            Late-night orders (00:00–04:00 IST) <b>lose ₹24.36 per order</b> (<b>₹-714,893</b> over 8 weeks), driven by
+            Late-night orders <b>lose ₹24.36 per order</b> (<b>₹-714,893</b> total), driven by
             <b>₹2,300/store-night</b> fixed costs in low-volume cities (<b>Hyderabad ₹-54.67</b>, <b>Gurugram ₹-53.49</b>).
-            Meanwhile, the free-delivery +14.85% lift was a <b>temporary novelty effect</b> that decayed from
+            The free-delivery +14.85% lift was a <b>temporary novelty effect</b> that decayed from
             <b>+36.6% (Week 9)</b> to <b>0.0% (Week 16)</b>, with no daytime habit halo.
         </p>
     </div>
     """,
     unsafe_allow_html=True,
+)
+
+# Empty-state guard
+if df.empty:
+    st.warning("No orders match your current sidebar filter selection. Please select at least one City, Hour Band, Week, and Experiment Group.")
+    st.stop()
+
+st.caption(
+    f"**Active Filter Scope:** {len(sel_cities)}/4 cities · {len(sel_bands)}/6 hour bands · "
+    f"Weeks {min(sel_weeks)}–{max(sel_weeks)} ({len(sel_weeks)} wks) · {', '.join(sel_exp)}"
 )
 
 tab1, tab2, tab3, tab4, tab5 = st.tabs(
@@ -181,20 +212,23 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs(
 with tab1:
     total_orders = len(df)
     total_net_gmv = df["net_gmv"].sum()
-    aov = df["gmv"].mean() if total_orders > 0 else 0.0
-    on_time_pct = df["on_time"].mean() * 100 if total_orders > 0 else 0.0
+    aov = df["gmv"].mean()
+    on_time_pct = df["on_time"].mean() * 100
     cust_counts = df.groupby("customer_id").size()
-    repeat_rate = (cust_counts >= 2).mean() * 100 if len(cust_counts) > 0 else 0.0
+    repeat_rate = (cust_counts >= 2).mean() * 100
     cm_total = df["cm_pre_store"].sum() - night_store_cost_total
-    cm_per_order = cm_total / total_orders if total_orders > 0 else 0.0
+    cm_per_order = cm_total / total_orders
 
-    c1, c2, c3, c4, c5, c6 = st.columns(6)
-    c1.metric("Delivered Orders", f"{total_orders:,}")
-    c2.metric("Net GMV", f"₹{total_net_gmv:,.0f}")
-    c3.metric("AOV (GMV)", f"₹{aov:,.2f}")
-    c4.metric("Contribution Margin / Order", f"₹{cm_per_order:,.2f}")
-    c5.metric("Repeat Rate (≥2 orders)", f"{repeat_rate:.2f}%")
-    c6.metric("On-Time %", f"{on_time_pct:.2f}%")
+    # 2 rows of 3 KPI cards prevents value/label truncation on all screen widths
+    r1c1, r1c2, r1c3 = st.columns(3)
+    r1c1.metric("Delivered Orders", f"{total_orders:,}")
+    r1c2.metric("Net GMV", f"₹{total_net_gmv / 1e6:,.2f}M", help=f"Exact: ₹{total_net_gmv:,.2f}")
+    r1c3.metric("AOV (GMV)", f"₹{aov:,.2f}")
+
+    r2c1, r2c2, r2c3 = st.columns(3)
+    r2c1.metric("Contribution Margin / Order", f"₹{cm_per_order:,.2f}")
+    r2c2.metric("Active Repeat Rate (≥2 orders)", f"{repeat_rate:.2f}%")
+    r2c3.metric("On-Time %", f"{on_time_pct:.2f}%")
 
     col_l, col_r = st.columns(2)
     with col_l:
@@ -209,12 +243,10 @@ with tab1:
             color="band",
             color_discrete_map=PALETTE,
             markers=True,
-            template="plotly_white",
             title="Weekly Delivered Orders (Day vs Night)",
             labels={"week": "Week", "orders": "Delivered Orders", "band": "Window"},
         )
-        fig_wk.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1))
-        st.plotly_chart(fig_wk, use_container_width=True)
+        st.plotly_chart(style_fig(fig_wk), use_container_width=True)
 
     with col_r:
         city_summary = (
@@ -233,12 +265,10 @@ with tab1:
             color="band",
             color_discrete_map=PALETTE,
             barmode="group",
-            template="plotly_white",
             title="Net GMV by City & Time Window",
             labels={"city_clean": "City", "net_gmv": "Net GMV (₹)", "band": "Window"},
         )
-        fig_city.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1))
-        st.plotly_chart(fig_city, use_container_width=True)
+        st.plotly_chart(style_fig(fig_city), use_container_width=True)
 
     st.subheader("City & Window Drill-Down")
     st.dataframe(
@@ -252,190 +282,205 @@ with tab1:
 # TAB 2: UNIT ECONOMICS (M2)
 # ---------------------------------------------------------
 with tab2:
-    st.subheader("Night Order Contribution Margin Waterfall (Since Launch)")
-    sl = deliv[deliv["since_launch"] & deliv["city_clean"].isin(sel_cities) & deliv["experiment_group"].isin(sel_exp)]
-    sl_night_wf = sl[sl["is_night"]]
-    if len(sl_night_wf) > 0:
-        n_wf = len(sl_night_wf)
-        wf_store_cost = (
-            stores[(stores["city"].isin(sel_cities)) & (stores["night_enabled"])].shape[0]
-            * 56
-            * 2300.0
-            * (len(sel_exp) / 2.0)
-            / n_wf
-        )
-        gm_goods = sl_night_wf["gross_margin_goods"].mean()
-        del_fee = sl_night_wf["delivery_fee"].mean()
-        rider_c = -sl_night_wf["rider_cost_per_order"].mean()
-        pack_c = -sl_night_wf["packaging_cost"].mean()
-        store_c = -wf_store_cost
-        final_cm = gm_goods + del_fee + rider_c + pack_c + store_c
+    if len(night_weeks) == 0:
+        st.info("Select at least one post-launch week (Weeks 9–16) to view Night Owl unit economics.")
+    else:
+        n_nights_unit = len(night_weeks) * 7
+        sl = deliv[
+            deliv["week"].isin(night_weeks)
+            & deliv["city_clean"].isin(sel_cities)
+            & deliv["experiment_group"].isin(sel_exp)
+        ]
+        sl_night_wf = sl[sl["is_night"]]
 
-        fig_wf = go.Figure(
-            go.Waterfall(
-                orientation="v",
-                measure=["relative", "relative", "total", "relative", "relative", "relative", "total"],
-                x=[
-                    "22% Margin on<br>Net GMV-Disc",
-                    "Delivery Fee",
-                    "Net Revenue",
-                    "Rider Cost",
-                    "Packaging",
-                    "Night Store Cost",
-                    "Contribution<br>Margin",
-                ],
-                y=[gm_goods, del_fee, 0, rider_c, pack_c, store_c, 0],
-                text=[
-                    f"₹{gm_goods:.2f}",
-                    f"+₹{del_fee:.2f}",
-                    f"₹{gm_goods + del_fee:.2f}",
-                    f"₹{rider_c:.2f}",
-                    f"₹{pack_c:.2f}",
-                    f"₹{store_c:.2f}",
-                    f"₹{final_cm:.2f}",
-                ],
-                textposition="outside",
-                increasing={"marker": {"color": "#10b981"}},
-                decreasing={"marker": {"color": "#ef4444"}},
-                totals={"marker": {"color": "#1e293b"}},
+        st.subheader(f"Night Order Contribution Margin Waterfall (Weeks {min(night_weeks)}–{max(night_weeks)})")
+        if len(sl_night_wf) > 0:
+            n_wf = len(sl_night_wf)
+            wf_store_cost = (
+                stores[(stores["city"].isin(sel_cities)) & (stores["night_enabled"])].shape[0]
+                * n_nights_unit
+                * 2300.0
+                * exp_share
+                / n_wf
             )
-        )
-        fig_wf.update_layout(
-            template="plotly_white",
-            title="Per-Order Economics Build-Up (00:00–04:00 IST)",
-            yaxis_title="₹ per Night Order",
-            showlegend=False,
-            height=400,
-        )
-        fig_wf.add_hline(y=0, line_dash="dash", line_color="#64748b")
-        st.plotly_chart(fig_wf, use_container_width=True)
+            gm_goods = sl_night_wf["gross_margin_goods"].mean()
+            del_fee = sl_night_wf["delivery_fee"].mean()
+            rider_c = -sl_night_wf["rider_cost_per_order"].mean()
+            pack_c = -sl_night_wf["packaging_cost"].mean()
+            store_c = -wf_store_cost
+            final_cm = gm_goods + del_fee + rider_c + pack_c + store_c
 
-    st.subheader("Contribution Margin Build-Up by Hour Band (Since Launch)")
-    hb = (
-        sl.groupby("hour_band", as_index=False)
-        .agg(
-            orders=("order_id", "count"),
-            avg_gmv=("gmv", "mean"),
-            avg_net_gmv=("net_gmv", "mean"),
-            avg_discount=("discount", "mean"),
-            avg_gross_margin=("gross_margin_goods", "mean"),
-            avg_delivery_fee=("delivery_fee", "mean"),
-            avg_net_revenue=("net_revenue", "mean"),
-            avg_rider=("rider_cost_per_order", "mean"),
-            avg_packaging=("packaging_cost", "mean"),
-            avg_cm_pre_store=("cm_pre_store", "mean"),
-        )
-    )
-    hb["avg_night_store_cost"] = 0.0
-    if "00-04 Night" in hb["hour_band"].values:
-        n_night_ord = hb.loc[hb["hour_band"] == "00-04 Night", "orders"].values[0]
-        full_store_cost = (
-            stores[(stores["city"].isin(sel_cities)) & (stores["night_enabled"])].shape[0]
-            * 56
-            * 2300.0
-            * (len(sel_exp) / 2.0)
-        )
-        hb.loc[hb["hour_band"] == "00-04 Night", "avg_night_store_cost"] = full_store_cost / max(n_night_ord, 1)
-    hb["cm_per_order"] = hb["avg_cm_pre_store"] - hb["avg_night_store_cost"]
+            fig_wf = go.Figure(
+                go.Waterfall(
+                    orientation="v",
+                    measure=["relative", "relative", "total", "relative", "relative", "relative", "total"],
+                    x=[
+                        "22% Margin on<br>Net GMV-Disc",
+                        "Delivery Fee",
+                        "Net Revenue",
+                        "Rider Cost",
+                        "Packaging",
+                        "Night Store Cost",
+                        "Contribution<br>Margin",
+                    ],
+                    y=[gm_goods, del_fee, 0, rider_c, pack_c, store_c, 0],
+                    text=[
+                        f"₹{gm_goods:.2f}",
+                        f"+₹{del_fee:.2f}",
+                        f"₹{gm_goods + del_fee:.2f}",
+                        f"₹{rider_c:.2f}",
+                        f"₹{pack_c:.2f}",
+                        f"₹{store_c:.2f}",
+                        f"₹{final_cm:.2f}",
+                    ],
+                    textposition="outside",
+                    increasing={"marker": {"color": "#10b981"}},
+                    decreasing={"marker": {"color": "#ef4444"}},
+                    totals={"marker": {"color": "#3b82f6"}},
+                )
+            )
+            fig_wf.update_layout(
+                title="Per-Order Economics Build-Up (00:00–04:00 IST)",
+                yaxis_title="₹ per Night Order",
+                showlegend=False,
+                height=400,
+            )
+            fig_wf.add_hline(y=0, line_dash="dash", line_color="#94a3b8")
+            st.plotly_chart(style_fig(fig_wf), use_container_width=True)
 
-    st.dataframe(
-        hb.style.format(
-            {
-                "orders": "{:,}",
-                "avg_gmv": "₹{:.2f}",
-                "avg_net_gmv": "₹{:.2f}",
-                "avg_discount": "₹{:.2f}",
-                "avg_gross_margin": "₹{:.2f}",
-                "avg_delivery_fee": "₹{:.2f}",
-                "avg_net_revenue": "₹{:.2f}",
-                "avg_rider": "₹{:.2f}",
-                "avg_packaging": "₹{:.2f}",
-                "avg_cm_pre_store": "₹{:.2f}",
-                "avg_night_store_cost": "₹{:.2f}",
-                "cm_per_order": "₹{:.2f}",
-            }
-        ),
-        use_container_width=True,
-    )
-
-    col_a, col_b = st.columns(2)
-    with col_a:
-        fig_hb = px.bar(
-            hb,
-            x="hour_band",
-            y="cm_per_order",
-            color="cm_per_order",
-            color_continuous_scale=["#ef4444", "#fbbf24", "#10b981"],
-            template="plotly_white",
-            title="Contribution Margin per Order by Hour Band (₹)",
-            labels={"hour_band": "Hour Band", "cm_per_order": "CM / Order (₹)"},
-        )
-        fig_hb.add_hline(y=0, line_dash="dash", line_color="#64748b")
-        st.plotly_chart(fig_hb, use_container_width=True)
-
-    with col_b:
-        sl_night = sl[sl["is_night"]]
-        nc = (
-            sl_night.groupby("city_clean", as_index=False)
+        st.subheader("Contribution Margin Build-Up by Hour Band")
+        hb = (
+            sl.groupby("hour_band", as_index=False)
             .agg(
-                night_orders=("order_id", "count"),
-                cm_pre_store_sum=("cm_pre_store", "sum"),
+                orders=("order_id", "count"),
+                avg_gmv=("gmv", "mean"),
+                avg_net_gmv=("net_gmv", "mean"),
+                avg_discount=("discount", "mean"),
+                avg_gross_margin=("gross_margin_goods", "mean"),
+                avg_delivery_fee=("delivery_fee", "mean"),
+                avg_net_revenue=("net_revenue", "mean"),
+                avg_rider=("rider_cost_per_order", "mean"),
+                avg_packaging=("packaging_cost", "mean"),
                 avg_cm_pre_store=("cm_pre_store", "mean"),
             )
         )
-        city_store_cnt = stores[stores["night_enabled"]].groupby("city")["store_id"].count().to_dict()
-        nc["night_store_cost_total"] = nc["city_clean"].map(city_store_cnt) * 56 * 2300.0 * (len(sel_exp) / 2.0)
-        nc["night_store_cost_per_order"] = nc["night_store_cost_total"] / nc["night_orders"]
-        nc["cm_per_order"] = (nc["cm_pre_store_sum"] - nc["night_store_cost_total"]) / nc["night_orders"]
+        hb["avg_night_store_cost"] = 0.0
+        if "00-04 Night" in hb["hour_band"].values:
+            n_night_ord = hb.loc[hb["hour_band"] == "00-04 Night", "orders"].values[0]
+            full_store_cost = (
+                stores[(stores["city"].isin(sel_cities)) & (stores["night_enabled"])].shape[0]
+                * n_nights_unit
+                * 2300.0
+                * exp_share
+            )
+            hb.loc[hb["hour_band"] == "00-04 Night", "avg_night_store_cost"] = full_store_cost / max(n_night_ord, 1)
+        hb["cm_per_order"] = hb["avg_cm_pre_store"] - hb["avg_night_store_cost"]
 
-        fig_nc = px.bar(
-            nc.sort_values("cm_per_order"),
-            x="city_clean",
-            y="cm_per_order",
-            text=nc.sort_values("cm_per_order")["cm_per_order"].map(lambda v: f"₹{v:.2f}"),
-            color="cm_per_order",
-            color_continuous_scale=["#b91c1c", "#fca5a5"],
-            template="plotly_white",
-            title="Night Contribution Margin per Order by City (₹)",
-            labels={"city_clean": "City", "cm_per_order": "Night CM / Order (₹)"},
+        st.dataframe(
+            hb.style.format(
+                {
+                    "orders": "{:,}",
+                    "avg_gmv": "₹{:.2f}",
+                    "avg_net_gmv": "₹{:.2f}",
+                    "avg_discount": "₹{:.2f}",
+                    "avg_gross_margin": "₹{:.2f}",
+                    "avg_delivery_fee": "₹{:.2f}",
+                    "avg_net_revenue": "₹{:.2f}",
+                    "avg_rider": "₹{:.2f}",
+                    "avg_packaging": "₹{:.2f}",
+                    "avg_cm_pre_store": "₹{:.2f}",
+                    "avg_night_store_cost": "₹{:.2f}",
+                    "cm_per_order": "₹{:.2f}",
+                }
+            ),
+            use_container_width=True,
         )
-        fig_nc.update_traces(textposition="outside")
-        fig_nc.add_hline(y=0, line_dash="dash", line_color="#64748b")
-        st.plotly_chart(fig_nc, use_container_width=True)
 
-    st.subheader("Store-Level Night Drill-Down (All 16 Night-Enabled Stores)")
-    store_night = (
-        sl_night.groupby(["city_clean", "store_id"], as_index=False)
-        .agg(
-            night_orders=("order_id", "count"),
-            orders_per_night=("order_id", lambda s: len(s) / 56.0),
-            avg_gmv=("gmv", "mean"),
-            cm_pre_store_sum=("cm_pre_store", "sum"),
+        col_a, col_b = st.columns(2)
+        with col_a:
+            fig_hb = px.bar(
+                hb,
+                x="hour_band",
+                y="cm_per_order",
+                color="cm_per_order",
+                color_continuous_scale=["#ef4444", "#fbbf24", "#10b981"],
+                title="Contribution Margin per Order by Hour Band (₹)",
+                labels={"hour_band": "Hour Band", "cm_per_order": "CM / Order (₹)"},
+            )
+            fig_hb.add_hline(y=0, line_dash="dash", line_color="#94a3b8")
+            st.plotly_chart(style_fig(fig_hb), use_container_width=True)
+
+        with col_b:
+            sl_night = sl[sl["is_night"]]
+            if not sl_night.empty:
+                nc = (
+                    sl_night.groupby("city_clean", as_index=False)
+                    .agg(
+                        night_orders=("order_id", "count"),
+                        cm_pre_store_sum=("cm_pre_store", "sum"),
+                        avg_cm_pre_store=("cm_pre_store", "mean"),
+                    )
+                )
+                city_store_cnt = stores[stores["night_enabled"]].groupby("city")["store_id"].count().to_dict()
+                nc["night_store_cost_total"] = nc["city_clean"].map(city_store_cnt) * n_nights_unit * 2300.0 * exp_share
+                nc["cm_per_order"] = (nc["cm_pre_store_sum"] - nc["night_store_cost_total"]) / nc["night_orders"]
+
+                fig_nc = px.bar(
+                    nc.sort_values("cm_per_order"),
+                    x="city_clean",
+                    y="cm_per_order",
+                    text=nc.sort_values("cm_per_order")["cm_per_order"].map(lambda v: f"₹{v:.2f}"),
+                    color="cm_per_order",
+                    color_continuous_scale=["#b91c1c", "#fca5a5"],
+                    title="Night Contribution Margin per Order by City (₹)",
+                    labels={"city_clean": "City", "cm_per_order": "Night CM / Order (₹)"},
+                )
+                fig_nc.update_traces(textposition="outside")
+                fig_nc.add_hline(y=0, line_dash="dash", line_color="#94a3b8")
+                st.plotly_chart(style_fig(fig_nc), use_container_width=True)
+
+        st.subheader("Store-Level Night Drill-Down (Includes Zero-Order Store-Nights)")
+        enabled_stores = stores[stores["night_enabled"] & stores["city"].isin(sel_cities)][["store_id", "city"]].rename(
+            columns={"city": "city_clean"}
         )
-    )
-    store_night["store_cost_56_nights"] = 56 * 2300.0 * (len(sel_exp) / 2.0)
-    store_night["total_cm_inr"] = store_night["cm_pre_store_sum"] - store_night["store_cost_56_nights"]
-    store_night["cm_per_order"] = store_night["total_cm_inr"] / store_night["night_orders"]
-    st.dataframe(
-        store_night.sort_values("cm_per_order").style.format(
-            {
-                "night_orders": "{:,}",
-                "orders_per_night": "{:.1f}",
-                "avg_gmv": "₹{:.2f}",
-                "cm_pre_store_sum": "₹{:,.0f}",
-                "store_cost_56_nights": "₹{:,.0f}",
-                "total_cm_inr": "₹{:,.0f}",
-                "cm_per_order": "₹{:.2f}",
-            }
-        ),
-        use_container_width=True,
-    )
+        store_orders = (
+            sl_night.groupby(["store_id", "city_clean"], as_index=False)
+            .agg(
+                night_orders=("order_id", "count"),
+                avg_gmv=("gmv", "mean"),
+                cm_pre_store_sum=("cm_pre_store", "sum"),
+            )
+        )
+        store_night = enabled_stores.merge(store_orders, on=["store_id", "city_clean"], how="left").fillna(
+            {"night_orders": 0, "avg_gmv": 0.0, "cm_pre_store_sum": 0.0}
+        )
+        store_night["orders_per_night"] = store_night["night_orders"] / max(n_nights_unit, 1)
+        store_night["store_cost_inr"] = n_nights_unit * 2300.0 * exp_share
+        store_night["total_cm_inr"] = store_night["cm_pre_store_sum"] - store_night["store_cost_inr"]
+        store_night["cm_per_order"] = np.where(
+            store_night["night_orders"] > 0, store_night["total_cm_inr"] / store_night["night_orders"], np.nan
+        )
+        st.dataframe(
+            store_night.sort_values("total_cm_inr").style.format(
+                {
+                    "night_orders": "{:,.0f}",
+                    "orders_per_night": "{:.1f}",
+                    "avg_gmv": "₹{:.2f}",
+                    "cm_pre_store_sum": "₹{:,.0f}",
+                    "store_cost_inr": "₹{:,.0f}",
+                    "total_cm_inr": "₹{:,.0f}",
+                    "cm_per_order": "₹{:.2f}",
+                }
+            ),
+            use_container_width=True,
+        )
 
 # ---------------------------------------------------------
 # TAB 3: EXPERIMENT READOUT (M4)
 # ---------------------------------------------------------
 with tab3:
-    st.subheader("Free-Delivery Experiment Readout (Weeks 9–16)")
+    st.subheader("Free-Delivery Experiment Readout (Full RCT: All 42,000 Users, Weeks 9–16)")
+    st.caption("RCT readout uses the full randomised cohort (21,098 free_delivery vs 20,902 control) to preserve randomisation balance.")
     sl_night_all = deliv[deliv["since_launch"] & deliv["is_night"]]
     user_night = (
         sl_night_all.groupby("customer_id", as_index=False)
@@ -496,13 +541,12 @@ with tab3:
         color="lift_pct",
         color_continuous_scale=["#ef4444", "#fbbf24", "#10b981"],
         text=wk_exp["lift_pct"].map(lambda v: f"{v:+.1f}%"),
-        template="plotly_white",
         title="Novelty Decay: Weekly Lift in Night Orders / User (Free Delivery vs Control)",
         labels={"week": "Week (Post-Launch)", "lift_pct": "Lift (%)"},
     )
     fig_nov.update_traces(textposition="outside")
-    fig_nov.add_hline(y=0, line_dash="dash", line_color="#64748b")
-    st.plotly_chart(fig_nov, use_container_width=True)
+    fig_nov.add_hline(y=0, line_dash="dash", line_color="#94a3b8")
+    st.plotly_chart(style_fig(fig_nov), use_container_width=True)
 
 # ---------------------------------------------------------
 # TAB 4: DATA QUALITY & 12 QUESTIONS (M1 & M3)
@@ -570,7 +614,6 @@ with tab5:
             color="type",
             color_discrete_map=PALETTE,
             markers=True,
-            template="plotly_white",
             title="Night Orders: Actual (W9–W16) & Forecast (W17–W20)",
         )
         fig_fc.add_trace(
@@ -583,7 +626,7 @@ with tab5:
                 name="95% Prediction Interval",
             )
         )
-        st.plotly_chart(fig_fc, use_container_width=True)
+        st.plotly_chart(style_fig(fig_fc), use_container_width=True)
 
     st.divider()
     st.subheader("Bonus 3: Ask the Data (Interactive DuckDB Chat)")
