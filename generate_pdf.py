@@ -95,7 +95,7 @@ def get_m2_tables_from_db():
         [
             "Hour Band", "Orders", "Avg GMV", "Net GMV", "Discount",
             "Gross Margin (22%)", "Delivery Fee", "Net Revenue", "Rider Cost",
-            "Packaging", "Pre-Store CM", "Night Store Cost", "CM / Order",
+            "Packaging", "Pre-Store CM", "Night Store Cost", "CM/Order",
         ]
     ]
     for r in hb_records:
@@ -215,11 +215,11 @@ def render_table(pdf: ReportPDF, rows: list[list[str]]):
     norm_rows = [r + [""] * (ncols - len(r)) for r in rows]
 
     if ncols >= 10:
-        font_size, line_h, pad = 7.6, 4.4, 1.3
+        font_size, line_h, pad = 7.6, 4.3, 1.1
     elif ncols >= 6:
-        font_size, line_h, pad = 7.8, 4.4, 1.3
+        font_size, line_h, pad = 7.8, 4.3, 1.1
     else:
-        font_size, line_h, pad = 8.4, 4.5, 1.4
+        font_size, line_h, pad = 8.4, 4.4, 1.2
 
     col_widths = compute_col_widths(pdf, norm_rows, font_size, pad)
 
@@ -253,8 +253,8 @@ def build_pdf():
 
     pdf = ReportPDF(orientation="P", unit="mm", format="A4")
     pdf.alias_nb_pages()
-    pdf.set_margins(12, 11, 12)
-    pdf.set_auto_page_break(auto=True, margin=13)
+    pdf.set_margins(12.7, 10.5, 12.7)
+    pdf.set_auto_page_break(auto=True, margin=12)
     pdf.add_page()
     usable_w = pdf.w - pdf.l_margin - pdf.r_margin
     in_m2 = False
