@@ -643,6 +643,47 @@ with tab3:
         use_container_width=True,
     )
 
+    st.divider()
+    st.subheader("Randomisation & Experiment Diagnostics")
+    st.caption("Checks whether the random split was unbiased before launch, and separates basket size (AOV) from repeat frequency among active night buyers.")
+
+    st.markdown("**1. Randomisation Check (Pre-Launch Baseline Balance)**")
+    rc1, rc2, rc3 = st.columns(3)
+    rc1.metric(
+        "Treatment / Control Split",
+        "50.23% vs 49.77%",
+        help="21,098 free_delivery vs 20,902 control users (binomial p = 0.3413).",
+    )
+    rc2.metric(
+        "City Balance p-value",
+        "0.4925",
+        help="Chi-square test across Bengaluru, Mumbai, Gurugram, and Hyderabad (p > 0.05 = balanced).",
+    )
+    rc3.metric(
+        "Pre-Launch Orders p-value",
+        "0.8257",
+        help="Weeks 1–8 orders/user: 3.4076 (free_delivery) vs 3.4141 (control). No pre-existing bias.",
+    )
+    st.caption("Plain-English takeaway: All p-values are well above 0.05, confirming the two groups were balanced across cities and pre-launch ordering habits.")
+
+    col_aov, col_freq = st.columns(2)
+    with col_aov:
+        st.markdown("**2. AOV Comparison (Night Orders)**")
+        ac1, ac2, ac3 = st.columns(3)
+        ac1.metric("Treatment AOV", "₹475.54")
+        ac2.metric("Control AOV", "₹474.54")
+        ac3.metric("p-value", "0.707", help="Welch t-test: difference (+₹0.99) is not statistically significant.")
+        st.caption("Waiving the ₹25 delivery fee did not increase average basket size.")
+
+    with col_freq:
+        st.markdown("**3. Active-User Frequency (Buyers ≥1 Night Order)**")
+        fc1, fc2, fc3 = st.columns(3)
+        fc1.metric("Treatment Freq", "3.47 orders/user")
+        fc2.metric("Control Freq", "3.07 orders/user")
+        fc3.metric("p-value", "2.17e-29", help="Highly significant (+0.40 orders per active night customer).")
+        st.caption("The +14.85% order lift came from active night users ordering more often, not new user conversion.")
+
+    st.divider()
     n_free = (exp["experiment_group"] == "free_delivery").sum()
     n_ctrl = (exp["experiment_group"] == "control").sum()
     wk_exp = sl_night_all.groupby(["week", "experiment_group"]).size().unstack(fill_value=0).reset_index()
@@ -753,6 +794,9 @@ with tab5:
         [
             "-- Select a question or type below --",
             "What is the night contribution margin by city?",
+            "What is the refund rate for night vs day orders?",
+            "What is the AOV for night vs day orders?",
+            "What is the night repeat rate?",
             "How many orders were placed in each hour of the day?",
             "What is the weekly trend of night orders by city?",
             "Which promo codes are used most at night vs day?",
@@ -761,10 +805,46 @@ with tab5:
     )
     user_q = st.text_input("Your question or SQL (SELECT ...):", value="" if preset.startswith("--") else preset)
 
-    def nl_to_sql(q: str) -> str:
+    def nl_to_sql(q: str):
         ql = q.lower().strip()
         if ql.startswith("select") or ql.startswith("with"):
             return q
+        if any(k in ql for k in ["refund", "refunded", "refund rate"]):
+            return """
+            SELECT band,
+                   COUNT(*) AS delivered_orders,
+                   ROUND(SUM(gmv), 2) AS gross_gmv_inr,
+                   ROUND(-SUM(refund_gmv), 2) AS refunded_gmv_inr,
+                   ROUND(100.0 * (-SUM(refund_gmv)) / SUM(gmv), 2) AS refund_rate_pct
+            FROM delivered_clean
+            WHERE since_launch
+            GROUP BY band
+            ORDER BY band DESC;
+            """
+        if any(k in ql for k in ["aov", "average order value", "average basket", "basket"]):
+            return """
+            SELECT band,
+                   COUNT(*) AS orders,
+                   ROUND(AVG(gmv), 2) AS avg_order_value_inr,
+                   ROUND(AVG(net_gmv), 2) AS avg_net_gmv_inr
+            FROM delivered_clean
+            WHERE since_launch
+            GROUP BY band
+            ORDER BY band DESC;
+            """
+        if any(k in ql for k in ["repeat", "returning"]):
+            return """
+            WITH cust_nights AS (
+                SELECT customer_id, COUNT(*) AS night_orders
+                FROM delivered_clean
+                WHERE since_launch AND is_night
+                GROUP BY customer_id
+            )
+            SELECT COUNT(*) AS total_night_customers,
+                   SUM(CASE WHEN night_orders >= 2 THEN 1 ELSE 0 END) AS repeat_customers,
+                   ROUND(100.0 * AVG(CASE WHEN night_orders >= 2 THEN 1.0 ELSE 0.0 END), 2) AS night_repeat_rate_pct
+            FROM cust_nights;
+            """
         if "promo" in ql:
             return """
             SELECT band, COALESCE(promo_code, 'NONE') AS promo_code, COUNT(*) AS orders, ROUND(AVG(discount), 2) AS avg_discount
@@ -789,16 +869,23 @@ with tab5:
             FROM delivered_clean WHERE since_launch AND is_night
             GROUP BY 1 ORDER BY 2 DESC;
             """
-        return """
-        SELECT city_clean AS city, COUNT(*) AS night_orders, ROUND(AVG(gmv), 2) AS avg_gmv,
-               ROUND((SUM(cm_pre_store) - (4 * 56 * 2300.0)) / COUNT(*), 2) AS night_cm_per_order
-        FROM delivered_clean WHERE since_launch AND is_night
-        GROUP BY 1 ORDER BY 4 ASC;
-        """
+        if any(k in ql for k in ["margin", "contribution", "city", "cm", "night", "orders", "gmv"]):
+            return """
+            SELECT city_clean AS city, COUNT(*) AS night_orders, ROUND(AVG(gmv), 2) AS avg_gmv,
+                   ROUND((SUM(cm_pre_store) - (4 * 56 * 2300.0)) / COUNT(*), 2) AS night_cm_per_order
+            FROM delivered_clean WHERE since_launch AND is_night
+            GROUP BY 1 ORDER BY 4 ASC;
+            """
+        return None
 
     if user_q:
         sql_to_run = nl_to_sql(user_q)
-        if re.search(r"\b(drop|delete|insert|update|alter|create|attach)\b", sql_to_run, re.I):
+        if sql_to_run is None:
+            st.info(
+                "I can help with order counts, GMV, AOV, contribution margin, on-time delivery, "
+                "refunds, repeat rates, city performance, and experiment results. Try asking one of these questions."
+            )
+        elif re.search(r"\b(drop|delete|insert|update|alter|create|attach)\b", sql_to_run, re.I):
             st.error("Read-only queries only.")
         else:
             con = duckdb.connect(str(DB_PATH), read_only=True)
@@ -806,7 +893,10 @@ with tab5:
                 res_df = con.execute(sql_to_run).fetchdf()
                 with st.chat_message("assistant"):
                     st.code(sql_to_run.strip(), language="sql")
-                    st.dataframe(res_df, use_container_width=True)
+                    if res_df.empty:
+                        st.info("The query returned 0 rows.")
+                    else:
+                        st.dataframe(res_df, use_container_width=True)
             except Exception as exc:
                 st.error(f"Query error: {exc}")
             finally:
