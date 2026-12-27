@@ -27,7 +27,7 @@ Instead, **restructure Night Owl**:
 
 ### Key Risks & Mitigations
 - **Customer churn in Hyderabad & Gurugram:** Exiting 5,000+ night orders/city risks annoying ~4,000 active night users. *Mitigation:* Consolidate from 4 night-enabled stores to 1–2 central hub stores per city with a 20-minute SLA rather than full market exit.
-- **Night operational quality (refunds):** Night refund rate is **50% higher** than day (**2.72% vs 1.81%**) even though on-time delivery is higher (**80.31% vs 66.58%**), indicating picking/stockout issues on late-night shifts.
+- **Night operational quality (refunds):** Night refund rate is approximately 50% higher than day (**2.72% vs 1.81%**), despite higher on-time delivery (**80.31% vs 66.58%**). This may indicate inventory availability or picking issues during late-night shifts and warrants further investigation using refund reason codes.
 - **8-week observation horizon:** While an 8-week test cannot rule out multi-quarter brand effects, the monotonic Week 9→16 decay (`+36.6% → 0.0%`) and linear forecast (`3,946` orders in W9 → `3,281` projected in W20) show demand is softening, not compounding.
 
 ---
